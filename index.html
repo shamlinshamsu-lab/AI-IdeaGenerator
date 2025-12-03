@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini AI Idea Generator</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for a cleaner look */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fc;
+        }
+        .card {
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 5px 10px -5px rgba(0, 0, 0, 0.04);
+            transition: transform 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+        }
+        .dot-pulse {
+            position: relative;
+            left: -9999px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background-color: #3b82f6;
+            color: #3b82f6;
+            box-shadow: 9999px 0 0 -5px #3b82f6;
+            animation: dotPulse 1.5s infinite linear;
+            animation-delay: 0.25s;
+        }
+        .dot-pulse::before, .dot-pulse::after {
+            content: '';
+            display: inline-block;
+            position: absolute;
+            top: 0;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background-color: #3b82f6;
+            color: #3b82f6;
+        }
+        .dot-pulse::before {
+            animation: dotPulseBefore 1.5s infinite linear;
+            animation-delay: 0s;
+        }
+        .dot-pulse::after {
+            box-shadow: 9999px 0 0 -5px #3b82f6;
+            animation: dotPulseAfter 1.5s infinite linear;
+            animation-delay: 0.5s;
+        }
+
+        @keyframes dotPulseBefore {
+            0% { box-shadow: 9984px 0 0 -5px #3b82f6; }
+            30% { box-shadow: 9984px 0 0 2px #3b82f6; }
+            60%, 100% { box-shadow: 9984px 0 0 -5px #3b82f6; }
+        }
+
+        @keyframes dotPulse {
+            0% { box-shadow: 9999px 0 0 -5px #3b82f6; }
+            30% { box-shadow: 9999px 0 0 2px #3b82f6; }
+            60%, 100% { box-shadow: 9999px 0 0 -5px #3b82f6; }
+        }
+
+        @keyframes dotPulseAfter {
+            0% { box-shadow: 10014px 0 0 -5px #3b82f6; }
+            30% { box-shadow: 10014px 0 0 2px #3b82f6; }
+            60%, 100% { box-shadow: 10014px 0 0 -5px #3b82f6; }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 flex items-center justify-center min-h-screen">
+
+    <div class="w-full max-w-2xl bg-white p-6 sm:p-10 rounded-xl card border border-gray-100">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-gray-800 mb-2">
+            AI Creative Idea Generator
+        </h1>
+        <p class="text-gray-500 mb-6">
+            Input a topic and let Gemini generate 3 unique, grounded ideas for you.
+        </p>
+
+        <!-- Input Area -->
+        <div class="space-y-4 mb-8">
+            <input type="text" id="topicInput" placeholder="E.g., Sustainable Urban Farming, Retro Gaming, Future of Remote Work"
+                   class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150"
+                   aria-label="Enter your topic here">
+            
+            <button id="generateBtn"
+                    class="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 transition duration-150 ease-in-out flex items-center justify-center disabled:opacity-50"
+                    disabled>
+                Generate Ideas
+            </button>
+        </div>
+
+        <!-- Results Area -->
+        <div id="resultsArea" class="mt-8 pt-4 border-t border-gray-200 hidden">
+            <h2 class="text-xl font-bold text-gray-700 mb-4">
+                Generated Ideas
+            </h2>
+            <div id="loadingIndicator" class="hidden flex justify-center items-center py-10">
+                <div class="dot-pulse mr-4"></div>
+                <span class="text-blue-600 font-medium">Generating ideas...</span>
+            </div>
+            <div id="ideaOutput" class="space-y-6">
+                <!-- AI results will be injected here -->
+            </div>
+            <div id="sourceCitations" class="mt-6 text-xs text-gray-500 border-t pt-4 hidden">
+                <p class="font-semibold mb-2">Sources (Grounded Content):</p>
+                <ul id="sourceList" class="list-disc ml-4 space-y-1">
+                    <!-- Sources will be injected here -->
+                </ul>
+            </div>
+        </div>
+        
+        <!-- Error Message Box -->
+        <div id="errorBox" class="hidden mt-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+            <strong class="font-bold">Error:</strong>
+            <span id="errorMessage" class="block sm:inline">Something went wrong.</span>
+        </div>
+    </div>
+
+
+    <script type="module">
+        // Global environment variables provided by the canvas environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // --- Firebase Setup and Authentication (Mandatory for the environment) ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        let db, auth, userId = null;
+        
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            // Log in using the provided token or anonymously
+            if (initialAuthToken) {
+                signInWithCustomToken(auth, initialAuthToken).catch(e => {
+                    console.error("Custom token sign-in failed. Falling back to anonymous.", e);
+                    signInAnonymously(auth);
+                });
+            } else {
+                signInAnonymously(auth);
+            }
+
+            // Authentication state listener to get the user ID and enable the button
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    userId = user.uid;
+                    document.getElementById('generateBtn').disabled = false;
+                    console.log("Firebase initialized. User ID:", userId);
+                } else {
+                    console.log("Waiting for user sign-in or falling back to anonymous.");
+                    // Re-enable if necessary, though custom token should usually work.
+                    if (!initialAuthToken) {
+                        document.getElementById('generateBtn').disabled = false;
+                    }
+                }
+            });
+            
+        } catch (e) {
+            console.error("Firebase initialization failed:", e);
+            displayError("Failed to initialize Firebase services. Check console for details.");
+        }
+
+
+        // --- UI Elements and Helper Functions ---
+        const topicInput = document.getElementById('topicInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const resultsArea = document.getElementById('resultsArea');
+        const ideaOutput = document.getElementById('ideaOutput');
+        const sourceList = document.getElementById('sourceList');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const sourceCitations = document.getElementById('sourceCitations');
+        const errorBox = document.getElementById('errorBox');
+        const errorMessageSpan = document.getElementById('errorMessage');
+
+        function displayError(message) {
+            errorBox.classList.remove('hidden');
+            errorMessageSpan.textContent = message;
+            loadingIndicator.classList.add('hidden');
+            generateBtn.disabled = false;
+            generateBtn.innerHTML = 'Generate Ideas';
+        }
+        
+        function setLoading(isLoading) {
+            generateBtn.disabled = isLoading;
+            loadingIndicator.classList.toggle('hidden', !isLoading);
+            if (isLoading) {
+                generateBtn.innerHTML = '<div class="dot-pulse"></div>';
+                resultsArea.classList.remove('hidden');
+                ideaOutput.innerHTML = '';
+                sourceList.innerHTML = '';
+                errorBox.classList.add('hidden');
+                sourceCitations.classList.add('hidden');
+            } else {
+                generateBtn.innerHTML = 'Generate Ideas';
+            }
+        }
+        
+        /**
+         * Converts base64 PCM data to a playable WAV Blob.
+         * (Not needed for this text-only generation, but kept as a utility pattern)
+         */
+        function base64ToArrayBuffer(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        /**
+         * Handles exponential backoff for API retries.
+         */
+        async function fetchWithRetry(apiUrl, payload, maxRetries = 3) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if (response.status === 429 && i < maxRetries - 1) {
+                        const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue; // Retry
+                    }
+
+                    if (!response.ok) {
+                        const errorData = await response.json();
+                        throw new Error(`API returned status ${response.status}: ${JSON.stringify(errorData)}`);
+                    }
+
+                    return response;
+                    
+                } catch (error) {
+                    if (i === maxRetries - 1) {
+                        throw error; // Throw error after max retries
+                    }
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    // Retry loop continues
+                }
+            }
+        }
+
+        /**
+         * Calls the Gemini API to generate content with Google Search grounding.
+         */
+        async function callGeminiApi(topic) {
+            const systemPrompt = `You are a world-class creative brainstorming assistant. Your goal is to generate exactly three distinct, unique, and actionable creative ideas related to the user's topic. Each idea must be grounded in reality or recent trends. Format your response as a numbered list.`;
+            const userQuery = `Generate 3 creative ideas for a project or business related to the topic: "${topic}".`;
+            
+            const apiKey = ""; 
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                // Enable Google Search grounding
+                tools: [{ "google_search": {} }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+            
+            try {
+                const response = await fetchWithRetry(apiUrl, payload);
+                const result = await response.json();
+                
+                const candidate = result.candidates?.[0];
+
+                if (!candidate || !candidate.content?.parts?.[0]?.text) {
+                     displayError("AI response was empty or malformed.");
+                     return { text: null, sources: [] };
+                }
+
+                // 1. Extract the generated text
+                const text = candidate.content.parts[0].text;
+
+                // 2. Extract grounding sources
+                let sources = [];
+                const groundingMetadata = candidate.groundingMetadata;
+                if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                    sources = groundingMetadata.groundingAttributions
+                        .map(attribution => ({
+                            uri: attribution.web?.uri,
+                            title: attribution.web?.title,
+                        }))
+                        .filter(source => source.uri && source.title); // Ensure sources are valid
+                }
+
+                return { text, sources };
+
+            } catch (error) {
+                console.error("Gemini API call failed:", error);
+                displayError(`AI Generation Failed: ${error.message}`);
+                return { text: null, sources: [] };
+            }
+        }
+
+
+        // --- Main Logic & Event Handler ---
+
+        generateBtn.addEventListener('click', async () => {
+            const topic = topicInput.value.trim();
+            if (topic === "") {
+                displayError("Please enter a topic to generate ideas.");
+                return;
+            }
+
+            setLoading(true);
+
+            const { text, sources } = await callGeminiApi(topic);
+
+            if (text) {
+                // Format the AI text output (it should be a numbered list)
+                ideaOutput.innerHTML = text
+                    .split('\n')
+                    .map(line => {
+                        // Check if it's a numbered list item
+                        const match = line.match(/^(\d+\.?\s*)(.*)/);
+                        if (match) {
+                            const number = match[1];
+                            const content = match[2].trim();
+                            // Render as a styled list item card
+                            return `
+                                <div class="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-400">
+                                    <p class="font-bold text-blue-800">${number} Idea:</p>
+                                    <p class="text-gray-700 mt-1">${content}</p>
+                                </div>
+                            `;
+                        } else if (line.trim()) {
+                            // Catch any non-list paragraph and wrap it cleanly
+                            return `<p class="text-gray-700">${line.trim()}</p>`;
+                        }
+                        return '';
+                    })
+                    .join('');
+
+                // Display Sources
+                if (sources.length > 0) {
+                    sourceList.innerHTML = sources.map((source, index) => `
+                        <li>
+                            <a href="${source.uri}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 hover:underline">
+                                ${source.title}
+                            </a>
+                        </li>
+                    `).join('');
+                    sourceCitations.classList.remove('hidden');
+                } else {
+                    sourceCitations.classList.add('hidden');
+                }
+            }
+
+            setLoading(false);
+        });
+        
+    </script>
+</body>
+</html>
